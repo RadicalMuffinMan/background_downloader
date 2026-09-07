@@ -217,11 +217,18 @@ Future<TaskStatus> processOkDownloadResponse(
     );
     switch (transferBytesResult) {
       case .complete:
-        // copy file to destination, creating dirs if needed
-        await outStream.flush();
+        // move file to destination, creating dirs if needed. The stream must
+        // be closed before a rename on Windows, and the guarded close in the
+        // finally block makes closing here safe.
+        await outStream.close();
         final dirPath = p.dirname(filePath);
         Directory(dirPath).createSync(recursive: true);
-        File(actualTempFilePath).copySync(filePath);
+        try {
+          File(actualTempFilePath).renameSync(filePath);
+        } on FileSystemException {
+          // Rename fails across volumes (EXDEV): fall back to copy + delete
+          File(actualTempFilePath).copySync(filePath);
+        }
         resultStatus = TaskStatus.complete;
 
       case .canceled:
@@ -268,7 +275,9 @@ Future<TaskStatus> processOkDownloadResponse(
           bytesTotal + startByte,
           eTagHeader,
         ));
-      } else if (resultStatus != TaskStatus.paused) {
+      } else if (resultStatus != TaskStatus.paused &&
+          File(actualTempFilePath).existsSync()) {
+        // a completing rename leaves no temp file behind
         File(actualTempFilePath).deleteSync();
       }
     } catch (e) {
