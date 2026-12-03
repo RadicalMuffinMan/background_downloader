@@ -275,6 +275,11 @@ Future<TaskStatus> processOkDownloadResponse(
           bytesTotal + startByte,
           eTagHeader,
         ));
+        // This attempt resumed and added bytes, so only failures in a row
+        // without progress use up the retries
+        if (isResume && bytesTotal > 0) {
+          downloadTask.retriesRemaining = downloadTask.retries;
+        }
       } else if (resultStatus != TaskStatus.paused &&
           File(actualTempFilePath).existsSync()) {
         // a completing rename leaves no temp file behind
